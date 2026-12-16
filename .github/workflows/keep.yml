@@ -1,0 +1,39 @@
+name: Keep draw archives
+on:
+  schedule:
+    - cron: '17 0,4,9,14,15,20 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'archive.json'
+      - 'README.md'
+concurrency:
+  group: archive-main
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Validate feeds, compare past forecasts, seal the next five
+        shell: bash
+        run: |
+          set -euo pipefail
+          exit_code=0
+          node archive28.cjs || exit_code=$?
+          if ! git diff --quiet -- archive.json; then
+            git config --local user.name 'github-actions[bot]'
+            git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- archive.json
+            git commit -m 'Update sealed draw archive' -- archive.json
+            git push origin HEAD:main
+          fi
+          exit "$exit_code"
