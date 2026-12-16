@@ -1,6 +1,6 @@
 # Draw archive
 
-This project keeps a reproducible record of five simulated groups per draw for two separate historical series. It is a statistical demonstration. It does not place bets and does not improve the odds of a fair draw.
+This project keeps a reproducible record of five simulated groups per draw for three separate historical series. It is a statistical demonstration. It does not place bets and does not improve the odds of a fair draw.
 
 The scheduled job runs at 04:17, 08:17, 12:17, 17:17, 22:17 and 23:17 Hong Kong time. The intended generation time is as soon as the previous draw is available. A conservative cutoff of 19:00 local time on the expected date prevents late reconstruction from being classified as a pre-draw forecast. Schedules are estimates and jobs can run late. A missing draw is never silently filled. The job writes only when an archive or result changes.
 
@@ -17,3 +17,6 @@ An optional encrypted study entry carries the five replacement specials followed
 数据来源：彩友圈 https://cyq369.top 。已对日期、期号和字段做标准化，正码排序，特别号独立保存。
 
 Historical draw data adapted from [marksixdata / marksix-draws-dataset](https://github.com/marksixdata/marksix-draws-dataset) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Fields were selected, period labels normalized and the six main numbers sorted. The Hong Kong series may include published results cross-checked against [HK Draw Note](https://hkdrawnote.com/history/) and [HK Mark 6 results](https://www.hkmark6.net/history/). The Macau series is an unofficial dataset only. The project is independent of the data providers.
+## Independent Macau histories
+
+The existing mo9 series follows the public marksixdata archive. The separate moOld series uses the Old Macau history in the 654lh archive, checked against the oldmacau_lhc notice series on macajuc.com. Both are unofficial labels. Dates and issue numbers can coincide. Neither series is a fallback for the other. The original Macau snapshots remain on mo9.

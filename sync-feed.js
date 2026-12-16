@@ -20,7 +20,7 @@
     return [...ns.slice(0,6).sort((x,y)=>x-y),ns[6]];
   };
   function parse(csv, k) {
-    if(typeof csv!=='string')throw new Error('CSV 必须是文本'); if(k!=='hk'&&k!=='mo9')throw new Error('不支持的资料来源');
+    if(typeof csv!=='string')throw new Error('CSV 必须是文本'); if(k!=='hk'&&k!=='mo9'&&k!=='moOld')throw new Error('不支持的资料来源');
     const out=[], seen=new Set(), lines=csv.replace(/^\uFEFF/,'').split(/\r?\n/);
     lines.forEach((raw,i)=>{const line=i+1,s=raw.trim();if(!s)return;const f=csvFields(s);if(i===0&&/^issue$/i.test(f[0]))return;
       if(f.length<9)throw new Error('第'+line+'行字段不足'); const date=parseDate(f[1]); if(+date.slice(0,4)<MIN_YEAR) return;
@@ -34,7 +34,7 @@
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const dateNext=(a,b)=>{const d=new Date(a+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)===b;};
   function append(base,incoming,k,today=todayDefault()) {
-    if(k!=='hk'&&k!=='mo9')throw new Error('不支持的资料来源'); const b=(base||[]).slice(), inc=(incoming||[]).slice();
+    if(k!=='hk'&&k!=='mo9'&&k!=='moOld')throw new Error('不支持的资料来源'); const b=(base||[]).slice(), inc=(incoming||[]).slice();
     for(const r of [...b,...inc]){if(!Array.isArray(r)||r.length!==9)throw new Error('记录结构无效');parseDate(r[1]);if(r[1]>today)throw new Error('记录日期在未来');nums(r.slice(2),0);}
     const bm=new Map(b.map(r=>[r[0],r])), im=new Map(); for(const r of inc){if(im.has(r[0])&&!same(im.get(r[0]),r))throw new Error('新资料存在冲突期号：'+r[0]);im.set(r[0],r);if(bm.has(r[0])&&!same(bm.get(r[0]),r))throw new Error('新旧资料期号内容冲突：'+r[0]);}
     b.sort((x,y)=>x[1].localeCompare(y[1])); inc.sort((x,y)=>x[1].localeCompare(y[1])); if(!b.length)return inc;

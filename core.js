@@ -3,12 +3,12 @@
 'use strict';
 const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit'});
 const day=(stamp=Date.now())=>calendar.format(new Date(stamp));
-const nameOf=id=>/^cover[2-5]$/.test(id)?'分散组合 '+'ABCDE'[Number(id.slice(-1))-1]:/^fallback[1-5]$/.test(id)?'补充组合':Engine.methods.find(m=>m.id===id)?.name || '手动组合';
+const nameOf=id=>id==='joint29'?'逐期联合':/^s29[0-4]$/.test(id)?'特别号 · '+['短期趋势','中期变化','频率遗漏','干支波色','随机对照'][+id[3]]:/^cover[2-5]$/.test(id)?'分散组合 '+'ABCDE'[Number(id.slice(-1))-1]:/^fallback[1-5]$/.test(id)?'补充组合':Engine.methods.find(m=>m.id===id)?.name || '手动组合';
 const nextId=id=>String(id||'').replace(/(\d+)$/,s=>String(Number(s)+1).padStart(s.length,'0'));
 const moId=date=>date.slice(0,4)+String(1+(Date.parse(date)-Date.parse(date.slice(0,4)+'-01-01'))/86400000).padStart(3,'0');
 const tomorrow=date=>new Date(Date.parse(date)+86400000).toISOString().slice(0,10);
 const nextDraw=(k,r)=>{
- if(k==='mo9')return moId(tomorrow(r[1]));
+ if(k==='mo9'||k==='moOld')return moId(tomorrow(r[1]));
  const m=/^(\d{2})\/(\d{3})$/.exec(String(r?.[0]||''));
  if(k==='hk'&&m&&hkNextDate(r[1]).slice(0,4)!==r[1].slice(0,4))return String((Number(m[1])+1)%100).padStart(2,'0')+'/001';
  return nextId(r[0]);
@@ -24,8 +24,8 @@ const hkNextDate=date=>{
 const hkClock=stamp=>new Date(Number(stamp)+8*3600000).toISOString().slice(11,16);
 const schedule=(k,r,stamp=Date.now())=>{
  const target=nextDraw(k,r);
- if(k!=='hk'&&k!=='mo9')return {target,date:'',late:false,estimated:false};
- const date=k==='mo9'?tomorrow(r[1]):hkNextDate(r[1]);
+ if(k!=='hk'&&k!=='mo9'&&k!=='moOld')return {target,date:'',late:false,estimated:false};
+ const date=(k==='mo9'||k==='moOld')?tomorrow(r[1]):hkNextDate(r[1]);
  const today=day(stamp),late=today>date||(today===date&&hkClock(stamp)>='22:30');
  return {target,date,late,estimated:true}
 };
@@ -102,7 +102,7 @@ function cleanRows(text,kind){
    if(!m||m[1].slice(-2)!==r[1].slice(2,4)||!Number(m[2]))throw Error('香港期号须与年份相符，如 26/001。');
    return [m[1].slice(-2)+'/'+m[2].padStart(3,'0'),...r.slice(1)]
   }
-  if(kind==='mo9'&&r[0]!==moId(r[1]))throw Error('澳门公开资料的期号应为年份加当年第几天。其他来源请另建资料。');
+  if((kind==='mo9'||kind==='moOld')&&r[0]!==moId(r[1]))throw Error('澳门公开资料的期号应为年份加当年第几天。其他来源请另建资料。');
   return r
  });
 }
@@ -111,7 +111,7 @@ const okId=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9./_-]{0,39}$/i.test(s);
 function verifyStore(db){
  if(db?.version!==1||!db.sources||!db.sources.hk||!db.sources.mo||!Array.isArray(db.ledger)||!Number.isFinite(db.limit)||db.limit<0||db.limit>1e8)throw Error('备份版本或结构不符。');
  for(const [k,s] of Object.entries(db.sources)){
-  if(!/^(hk|mo\d*)$/.test(k)||typeof s.name!=='string'||!s.name.trim()||s.name.length>36||!Array.isArray(s.rows)||!Array.isArray(s.conflicts)||!Array.isArray(s.logs))throw Error('来源配置无效。');
+  if(!/^(hk|mo\d*|moOld)$/.test(k)||typeof s.name!=='string'||!s.name.trim()||s.name.length>36||!Array.isArray(s.rows)||!Array.isArray(s.conflicts)||!Array.isArray(s.logs))throw Error('来源配置无效。');
   if(s.rows.length){
    const rs=cleanRows(s.rows.map(r=>r.join(',')).join('\n'),k);
    if(rs.length!==s.rows.length||rs.length>3000||rs.some((r,i)=>!okId(r[0])||JSON.stringify(r)!==JSON.stringify(s.rows[i]))||Records.merge([],rs).rows.length!==rs.length)throw Error('备份中有异常期次。');
@@ -123,7 +123,7 @@ function verifyStore(db){
   if(s.gzArchive!==undefined)GZ.validArchive(s.gzArchive,k);
   const arch=new Set();
   for(const a of s.logs){
-   if(!okId(a.target)||!['main','extra'].includes(a.mode)||![10,20,30,50,100].includes(a.w)||!Number.isInteger(a.seed)||typeof a.day!=='string'||!/^\d{4}-\d\d-\d\d$/.test(a.day)||!Number.isFinite(a.stamp)||day(a.stamp)!==a.day||!okId(a.last[0])||key(cleanRows(a.last.join(','),k)[0])!==key(a.last)||!a.picks||!Object.keys(a.picks).length||!Object.entries(a.picks).every(([id,p])=>[...Engine.methods.map(m=>m.id),'manual','cover2','cover3','cover4','cover5','fallback1','fallback2','fallback3','fallback4','fallback5'].includes(id)&&okNums(p)))throw Error('留档记录校验失败。')
+   if(!okId(a.target)||!['main','extra'].includes(a.mode)||![10,20,30,50,100].includes(a.w)||!Number.isInteger(a.seed)||typeof a.day!=='string'||!/^\d{4}-\d\d-\d\d$/.test(a.day)||!Number.isFinite(a.stamp)||day(a.stamp)!==a.day||!okId(a.last[0])||key(cleanRows(a.last.join(','),k)[0])!==key(a.last)||!a.picks||!Object.keys(a.picks).length||!Object.entries(a.picks).every(([id,p])=>[...Engine.methods.map(m=>m.id),'manual','joint29','s290','s291','s292','s293','s294','cover2','cover3','cover4','cover5','fallback1','fallback2','fallback3','fallback4','fallback5'].includes(id)&&okNums(p)))throw Error('留档记录校验失败。')
    if(a.slots!==undefined&&(!a.slots||typeof a.slots!=='object'||!Object.entries(a.slots).every(([id,slot])=>Object.hasOwn(a.picks,id)&&typeof slot==='string'&&/^[A-E]$/.test(slot))))throw Error('留档组别异常。');
    if(a.specials!==undefined&&(!a.specials||a.mode!=='main'||typeof a.specials!=='object'||Array.isArray(a.specials)||Object.keys(a.picks).length!==Object.keys(a.specials).length||!Object.entries(a.specials).every(([id,n])=>Object.hasOwn(a.picks,id)&&Number.isInteger(n)&&n>=1&&n<=49&&!a.picks[id].includes(n))))throw Error('留档特别号校验失败。');
    for(const id of Object.keys(a.picks)){const x=[a.target,a.mode,id].join(':');if(arch.has(x))throw Error('存在重复留档。');arch.add(x)}

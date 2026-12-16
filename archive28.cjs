@@ -6,7 +6,10 @@ require('./records.js');require('./engine.js');require('./core.js');require('./f
 require('./gzchart.js');require('./joint29.js');require('./special29.js');
 const Joint29=globalThis.Joint29,Special29=globalThis.Special29;
 const {fetchRows}=require('./fetch28.cjs');
-const keys=['hk','mo9'],hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+// moOld is a separate, explicitly labelled old-Macau feed. Its draw calendar
+// follows the same Macau cutoff as mo9, while its rows and archive remain
+// completely independent.
+const keys=['hk','mo9','moOld'],hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const day=t=>new Date(t+8*3600000).toISOString().slice(0,10);
 const cutoff=date=>Date.parse(date+'T19:00:00+08:00');
 const flat=groups=>Buffer.from(groups.flatMap(g=>[...g.nums,g.special]));
@@ -102,8 +105,15 @@ async function run(dir=__dirname,initial=false){
  const errors=[];let changed=false;
  for(const k of keys){
   try{
-   const seed=JSON.parse(fs.readFileSync(path.join(dir,k+'.json'),'utf8'));
-   const feed=doc[k],base=seed.concat(feed.draws);
+   const seedFile=path.join(dir,k+'.json');
+   if(!fs.existsSync(seedFile)){
+    if(k==='moOld')continue;
+    throw Error('资料种子不存在：'+k+'.json');
+   }
+   const seed=JSON.parse(fs.readFileSync(seedFile,'utf8'));
+   if(!doc[k]&&k!=='moOld')throw Error('Missing archive');
+   const feed=doc[k]||{draws:[],logs:[]};
+   const base=seed.concat(feed.draws);
    if(!initial){
     try{
      const incoming=await fetchRows(k,base);
@@ -115,7 +125,7 @@ async function run(dir=__dirname,initial=false){
     }catch(e){console.warn(k,'Source unavailable, using last validated history.',e.message.slice(0,105))}
    }
    const now=Date.now(),r=advance(k,base,feed.logs,pub,now);
-   if(r.changed||base.length!==seed.length+feed.draws.length){
+   if(!doc[k]||r.changed||base.length!==seed.length+feed.draws.length){
     changed=true;doc[k]={draws:base.slice(seed.length),logs:r.logs}
    }
    console.log(k,'latest',base.at(-1)[0],'target',r.target,'locked',r.locked,'archives',r.logs.length);

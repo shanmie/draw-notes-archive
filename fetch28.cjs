@@ -23,6 +23,14 @@ async function readSource(url) {
   return {text:r.text,headers:r.headers};
 }
 async function fetchRows(k,base) {
+  if(k==='moOld'){
+    if(!Array.isArray(base))throw new Error('资料来源或历史格式无效');
+    const mod=require('./oldfeed34.cjs');
+    if(!mod||typeof mod.fetchOld!=='function')throw new Error('老澳门资料源未安装');
+    const parsed=await mod.fetchOld(base);
+    if(!Array.isArray(parsed))throw new Error('老澳门资料格式无效');
+    return globalThis.DrawFeed.append(base,parsed,k);
+  }
   const file=fileFor(k);if(!file||!Array.isArray(base))throw new Error('资料来源或历史格式无效');
   const candidates=[
     {name:'raw',url:RAW+file},
