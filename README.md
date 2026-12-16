@@ -6,6 +6,12 @@ The scheduled job runs at 04:17, 08:17, 12:17, 17:17, 22:17 and 23:17 Hong Kong 
 
 The initial data files and subsequent public draw updates are sorted by date. For each target the script stores a commitment to the 35 bytes of five groups, plus an RSA-OAEP encrypted copy. Each group consists of six sorted main numbers followed by one special number. On receipt of the result the job regenerates the groups from the original prefix, checks the commitment and separately scores exact matches among the six main numbers and the special number. A different commitment stops grading. Neither the app unlock password nor the archive decryption key is part of this repository. Since the model and public inputs are open, anyone can also calculate the same selections. Encryption protects the stored file and does not make the underlying computation secret.
 
+## Separate comparisons
+
+The five replacement specials in special29.js keep the original six main numbers in each group. The methods use ten-draw recency, differences between two halves of a thirty-draw window, all-history counts and absences, calendar attributes and a seeded control. The independent joint29.js model starts with ten completed draws. It updates main and special frequencies, four kinds of successive-draw counts and main-special co-occurrences as each further draw becomes known.
+
+An optional encrypted study entry carries the five replacement specials followed by the seven independent joint numbers. Its own timestamp and digest are bound to the original commitment. A pending original may be supplemented before the cutoff without changing its stamp or contents. No study is added retrospectively to a completed draw. The six pairs of hit counts remain separate from the five original scores. Browser-only personal records never enter this dataset.
+
 ## Data attribution
 
 数据来源：彩友圈 https://cyq369.top 。已对日期、期号和字段做标准化，正码排序，特别号独立保存。

@@ -1,6 +1,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 require('./records.js');require('./engine.js');require('./core.js');require('./forecast.js');require('./sync-feed.js');
+// V29 is additive. The original five-group commitment remains the primary
+// record and is never regenerated or overwritten by this study.
+require('./gzchart.js');require('./joint29.js');require('./special29.js');
+const Joint29=globalThis.Joint29,Special29=globalThis.Special29;
 const {fetchRows}=require('./fetch28.cjs');
 const keys=['hk','mo9'],hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const day=t=>new Date(t+8*3600000).toISOString().slice(0,10);
@@ -10,13 +14,35 @@ const meta=(k,a)=>JSON.stringify([1,k,a.target,a.date,a.last,a.stamp,a.hash]);
 const seal=(pub,bytes,label)=>crypto.publicEncrypt({key:pub,oaepHash:'sha256',oaepLabel:Buffer.from(label),padding:crypto.constants.RSA_PKCS1_OAEP_PADDING},bytes).toString('base64');
 const score=(groups,row)=>groups.map(g=>[g.nums.filter(n=>row.slice(2,8).includes(n)).length,Number(g.special===row[8])]);
 const hitLabel=(k,a)=>meta(k,a)+JSON.stringify([a.actual,a.checked]);
+const studyMeta=(k,a)=>JSON.stringify([29,k,a.target,a.date,a.last,a.study.stamp,a.study.hash,a.hash]);
+const studyHitLabel=(k,a)=>studyMeta(k,a)+JSON.stringify([a.actual,a.checked]);
+const studyBytes=(prefix,k)=>{
+ const base=Forecast.predict(prefix,5);
+ const extra=Special29.predict(prefix,k,base);
+ const joint=Joint29.predict(prefix);
+ assert.equal(extra.length,5); assert.equal(joint?.nums?.length,6);
+ const out=[];
+ for(const [i,g] of extra.entries()){assert.deepEqual(g.nums,base[i].nums);out.push(g.special)}
+ assert.equal(new Set(out).size,5);
+ for(const g of [...extra,joint])assert(Core.okNums(g.nums)&&!g.nums.includes(g.special)&&Number.isInteger(g.special)&&g.special>=1&&g.special<=49);
+ out.push(...joint.nums,joint.special); return {base,extra,joint,bytes:Buffer.from(out)}
+};
 function open(privateKey,k,a){
  const unpack=(s,label)=>crypto.privateDecrypt({key:privateKey,oaepHash:'sha256',oaepLabel:Buffer.from(label),padding:crypto.constants.RSA_PKCS1_OAEP_PADDING},Buffer.from(s,'base64'));
  const bytes=unpack(a.sealed,meta(k,a));assert.equal(bytes.length,35);assert.equal(hash(bytes),a.hash);
  const groups=Array.from({length:5},(_,j)=>({id:j?'cover'+(j+1):'ensemble',nums:[...bytes.slice(j*7,j*7+6)],special:bytes[j*7+6]}));
  const scores=a.actual?JSON.parse(unpack(a.results,hitLabel(k,a)).toString()):null;
  if(a.actual)assert.deepEqual(scores,score(groups,a.actual));
- return {target:a.target,date:a.date,last:a.last,stamp:a.stamp,hash:a.hash,groups,actual:a.actual||null,scores,checked:a.checked||null}
+ let study=null;
+ if(a.study){
+  const raw=unpack(a.study.sealed,studyMeta(k,a));assert.equal(raw.length,12);assert.equal(hash(raw),a.study.hash);
+  const specials=[...raw.slice(0,5)],joint={id:'joint29',nums:[...raw.slice(5,11)],special:raw[11]};
+  const sg=groups.map((g,i)=>({id:Special29.ids[i],nums:g.nums.slice(),special:specials[i]}));
+  const ss=a.actual?JSON.parse(unpack(a.study.results,studyHitLabel(k,a)).toString()):null;
+  if(a.actual)assert.deepEqual(ss,score(sg.concat(joint),a.actual));
+  study={stamp:a.study.stamp,hash:a.study.hash,groups:sg,joint,actual:a.actual||null,scores:ss,checked:a.checked||null};
+ }
+ return {target:a.target,date:a.date,last:a.last,stamp:a.stamp,hash:a.hash,groups,actual:a.actual||null,scores,checked:a.checked||null,study}
 }
 function advance(k,rows,logs,pub,now){
  const last=rows.at(-1),{target,date}=Core.schedule(k,last,now);
@@ -26,8 +52,20 @@ function advance(k,rows,logs,pub,now){
   const a=next[i];assert(!seen.has(a.target));seen.add(a.target);
   assert(a.stamp<cutoff(a.date)&&a.stamp<=now&&a.sealed&&a.hash);
   const pos=rows.findIndex(x=>x[0]===a.target);
-  if(pos<0){if(a.actual||a.last[0]!==last[0])throw Error('Historical target mismatched');continue}
+  if(pos<0){
+   if(a.actual||a.last[0]!==last[0])throw Error('Historical target mismatched');
+   assert.deepEqual(a.last,last);
+   if(!a.study&&target===a.target&&date===a.date&&now<cutoff(date)){
+    const built=studyBytes(rows,k);assert.equal(hash(flat(built.base)),a.hash);
+    const pending={...a,study:{stamp:now,hash:hash(built.bytes)}};
+    pending.study.sealed=seal(pub,built.bytes,studyMeta(k,pending));
+    next[i]=pending;changed=true
+   }
+   continue
+  }
   const actual=rows[pos];assert.deepEqual(a.last,rows[pos-1]);
+  assert(now>=cutoff(actual[1]),'Do not score before cutoff');
+  if(a.study)assert(a.study.stamp>=a.stamp&&a.study.stamp<cutoff(actual[1])&&a.study.stamp<cutoff(a.date));
   if(a.stamp>=cutoff(actual[1]))throw Error('Archive after cutoff, do not score');
   if(a.actual){assert.deepEqual(a.actual,actual);continue}
   // The public runner has no read key. Reproduce only from the locked
@@ -36,12 +74,21 @@ function advance(k,rows,logs,pub,now){
   if(hash(flat(groups))!==a.hash)throw Error('Locked forecast digest mismatch');
   const closed={...a,actual,checked:now};
   closed.results=seal(pub,Buffer.from(JSON.stringify(score(groups,actual))),hitLabel(k,closed));
+  if(a.study){
+   const rebuilt=studyBytes(rows.slice(0,pos),k);assert.equal(hash(rebuilt.bytes),a.study.hash);
+   const sg=rebuilt.extra.concat([rebuilt.joint]);
+   closed.study={...a.study};
+   closed.study.results=seal(pub,Buffer.from(JSON.stringify(score(sg,actual))),studyHitLabel(k,closed));
+  }
   next[i]=closed;changed=true
  }
  if(!seen.has(target)&&now<cutoff(date)&&day(now)>=last[1]&&rows.length>=10){
   const groups=Forecast.predict(rows,5),bytes=flat(groups);
   const a={target,date,last,stamp:now,hash:hash(bytes)};
   a.sealed=seal(pub,bytes,meta(k,a));
+  const study=studyBytes(rows,k),studyStamp=now;
+  a.study={stamp:studyStamp,hash:hash(study.bytes)};
+  a.study.sealed=seal(pub,study.bytes,studyMeta(k,a));
   next.unshift(a);changed=true
  }
  return {logs:next,changed,target,date,locked:next.some(a=>a.target===target)}
