@@ -1,0 +1,13 @@
+# Draw archive
+
+This project keeps a reproducible record of five simulated groups per draw for two separate historical series. It is a statistical demonstration. It does not place bets and does not improve the odds of a fair draw.
+
+The scheduled job runs at 04:17, 08:17, 12:17, 17:17, 22:17 and 23:17 Hong Kong time. The intended generation time is as soon as the previous draw is available. A conservative cutoff of 19:00 local time on the expected date prevents late reconstruction from being classified as a pre-draw forecast. Schedules are estimates and jobs can run late. A missing draw is never silently filled. The job writes only when an archive or result changes.
+
+The initial data files and subsequent public draw updates are sorted by date. For each target the script stores a commitment to the 35 bytes of five groups, plus an RSA-OAEP encrypted copy. Each group consists of six sorted main numbers followed by one special number. On receipt of the result the job regenerates the groups from the original prefix, checks the commitment and separately scores exact matches among the six main numbers and the special number. A different commitment stops grading. Neither the app unlock password nor the archive decryption key is part of this repository. Since the model and public inputs are open, anyone can also calculate the same selections. Encryption protects the stored file and does not make the underlying computation secret.
+
+## Data attribution
+
+数据来源：彩友圈 https://cyq369.top 。已对日期、期号和字段做标准化，正码排序，特别号独立保存。
+
+Historical draw data adapted from [marksixdata / marksix-draws-dataset](https://github.com/marksixdata/marksix-draws-dataset) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Fields were selected, period labels normalized and the six main numbers sorted. The Hong Kong series may include published results cross-checked against [HK Draw Note](https://hkdrawnote.com/history/) and [HK Mark 6 results](https://www.hkmark6.net/history/). The Macau series is an unofficial dataset only. The project is independent of the data providers.
