@@ -19,6 +19,11 @@ const score=(groups,row)=>groups.map(g=>[g.nums.filter(n=>row.slice(2,8).include
 const hitLabel=(k,a)=>meta(k,a)+JSON.stringify([a.actual,a.checked]);
 const studyMeta=(k,a)=>JSON.stringify([29,k,a.target,a.date,a.last,a.study.stamp,a.study.hash,a.hash]);
 const studyHitLabel=(k,a)=>studyMeta(k,a)+JSON.stringify([a.actual,a.checked]);
+const v37Meta=(k,a)=>JSON.stringify([37,k,a.target,a.date,a.last,a.stamp,a.hash]);
+const v37StudyMeta=(k,a)=>JSON.stringify([37,k,a.target,a.date,a.last,a.study.stamp,a.study.hash,a.hash]);
+const v37HitLabel=(k,a)=>v37Meta(k,a)+JSON.stringify([a.actual,a.checked]);
+const v37StudyHitLabel=(k,a)=>v37StudyMeta(k,a)+JSON.stringify([a.actual,a.checked]);
+require('./renew37.js');
 const studyBytes=(prefix,k)=>{
  const base=Forecast.predict(prefix,5);
  const extra=Special29.predict(prefix,k,base);
@@ -30,7 +35,17 @@ const studyBytes=(prefix,k)=>{
  for(const g of [...extra,joint])assert(Core.okNums(g.nums)&&!g.nums.includes(g.special)&&Number.isInteger(g.special)&&g.special>=1&&g.special<=49);
  out.push(...joint.nums,joint.special); return {base,extra,joint,bytes:Buffer.from(out)}
 };
+const v37Bytes=(prefix,k)=>{
+ const out=globalThis.Home37.run(prefix,k),base=out.base,five=out.five,joint=out.joint;
+ assert.equal(base.length,5);assert.equal(five.length,5);assert.equal(joint?.nums?.length,6);
+ base.forEach((g,i)=>{assert.equal(g.id,'b37'+i);assert(Core.okNums(g.nums)&&!g.nums.includes(g.special))});
+ five.forEach((g,i)=>{assert.equal(g.id,'s37'+i);assert(Core.okNums(g.nums)&&!g.nums.includes(g.special))});
+ assert.equal(new Set([...base,...five,joint].map(g=>g.special)).size,11);assert([...base,...five,joint].every(g=>g.special!==prefix.at(-1)[8]&&Number.isInteger(g.special)&&g.special>=1&&g.special<=49));
+ assert.equal(joint.id,'joint37');assert(Core.okNums(joint.nums)&&!joint.nums.includes(joint.special));
+ return {base,five,joint,baseBytes:flat(base),studyBytes:flat([...five,joint])};
+};
 function open(privateKey,k,a){
+ if(a.v===37)return open37(privateKey,k,a);
  const unpack=(s,label)=>crypto.privateDecrypt({key:privateKey,oaepHash:'sha256',oaepLabel:Buffer.from(label),padding:crypto.constants.RSA_PKCS1_OAEP_PADDING},Buffer.from(s,'base64'));
  const bytes=unpack(a.sealed,meta(k,a));assert.equal(bytes.length,35);assert.equal(hash(bytes),a.hash);
  const groups=Array.from({length:5},(_,j)=>({id:j?'cover'+(j+1):'ensemble',nums:[...bytes.slice(j*7,j*7+6)],special:bytes[j*7+6]}));
@@ -47,17 +62,45 @@ function open(privateKey,k,a){
  }
  return {target:a.target,date:a.date,last:a.last,stamp:a.stamp,hash:a.hash,groups,actual:a.actual||null,scores,checked:a.checked||null,study}
 }
+function open37(privateKey,k,a){
+ assert.equal(a.v,37);
+ const unpack=(s,label)=>crypto.privateDecrypt({key:privateKey,oaepHash:'sha256',oaepLabel:Buffer.from(label),padding:crypto.constants.RSA_PKCS1_OAEP_PADDING},Buffer.from(s,'base64'));
+ const bytes=unpack(a.sealed,v37Meta(k,a));assert.equal(bytes.length,35);assert.equal(hash(bytes),a.hash);
+ const base=Array.from({length:5},(_,j)=>({id:'b37'+j,nums:[...bytes.slice(j*7,j*7+6)],special:bytes[j*7+6]}));
+ assert(base.every(g=>Core.okNums(g.nums)&&!g.nums.includes(g.special)));
+ const scores=a.actual?JSON.parse(unpack(a.results,v37HitLabel(k,a)).toString()):null;
+ if(a.actual)assert.deepEqual(scores,score(base,a.actual));
+ let study=null;
+ if(a.study){const raw=unpack(a.study.sealed,v37StudyMeta(k,a));assert.equal(raw.length,42);assert.equal(hash(raw),a.study.hash);
+  const five=Array.from({length:5},(_,j)=>({id:'s37'+j,nums:[...raw.slice(j*7,j*7+6)],special:raw[j*7+6]}));
+  const joint={id:'joint37',nums:[...raw.slice(35,41)],special:raw[41]};
+  assert([...five,joint].every(g=>Core.okNums(g.nums)&&!g.nums.includes(g.special)));
+  const ss=a.actual?JSON.parse(unpack(a.study.results,v37StudyHitLabel(k,a)).toString()):null;
+  if(a.actual)assert.deepEqual(ss,score([...five,joint],a.actual));
+  study={stamp:a.study.stamp,hash:a.study.hash,groups:five,five,joint,actual:a.actual||null,checked:a.checked||null,scores:ss};
+ }
+ return {v:37,target:a.target,date:a.date,last:a.last,stamp:a.stamp,hash:a.hash,groups:base,base,five:study?.five||null,joint:study?.joint||null,actual:a.actual||null,scores,checked:a.checked||null,study};
+}
 function advance(k,rows,logs,pub,now){
  const last=rows.at(-1),{target,date}=Core.schedule(k,last,now);
  const next=logs.slice();let changed=false;
  const seen=new Set();
  for(let i=0;i<next.length;i++){
   const a=next[i];assert(!seen.has(a.target));seen.add(a.target);
+  assert(a.v===undefined||a.v===37,'Unsupported archive version');
   assert(a.stamp<cutoff(a.date)&&a.stamp<=now&&a.sealed&&a.hash);
   const pos=rows.findIndex(x=>x[0]===a.target);
   if(pos<0){
    if(a.actual||a.last[0]!==last[0])throw Error('Historical target mismatched');
    assert.deepEqual(a.last,last);
+   if(a.v===37){
+    if(!a.study&&target===a.target&&date===a.date&&now<cutoff(date)){
+     const built=v37Bytes(rows,k);assert.equal(hash(built.baseBytes),a.hash);
+     const pending={...a,study:{stamp:now,hash:hash(built.studyBytes)}};
+     pending.study.sealed=seal(pub,built.studyBytes,v37StudyMeta(k,pending));next[i]=pending;changed=true
+    }
+    continue
+   }
    if(!a.study&&target===a.target&&date===a.date&&now<cutoff(date)){
     const built=studyBytes(rows,k);assert.equal(hash(flat(built.base)),a.hash);
     const pending={...a,study:{stamp:now,hash:hash(built.bytes)}};
@@ -71,6 +114,13 @@ function advance(k,rows,logs,pub,now){
   if(a.study)assert(a.study.stamp>=a.stamp&&a.study.stamp<cutoff(actual[1])&&a.study.stamp<cutoff(a.date));
   if(a.stamp>=cutoff(actual[1]))throw Error('Archive after cutoff, do not score');
   if(a.actual){assert.deepEqual(a.actual,actual);continue}
+  if(a.v===37){
+   const built=v37Bytes(rows.slice(0,pos),k);assert.equal(hash(built.baseBytes),a.hash);
+   const closed={...a,actual,checked:now};
+   closed.results=seal(pub,Buffer.from(JSON.stringify(score(built.base,actual))),v37HitLabel(k,closed));
+   if(a.study){assert.equal(hash(built.studyBytes),a.study.hash);closed.study={...a.study};closed.study.results=seal(pub,Buffer.from(JSON.stringify(score([...built.five,built.joint],actual))),v37StudyHitLabel(k,closed))}
+   next[i]=closed;changed=true;continue
+  }
   // The public runner has no read key. Reproduce only from the locked
   // prefix and accept it only if its 35 bytes match the original commitment.
   const groups=Forecast.predict(rows.slice(0,pos),5);
@@ -86,13 +136,14 @@ function advance(k,rows,logs,pub,now){
   next[i]=closed;changed=true
  }
  if(!seen.has(target)&&now<cutoff(date)&&day(now)>=last[1]&&rows.length>=10){
-  const groups=Forecast.predict(rows,5),bytes=flat(groups);
-  const a={target,date,last,stamp:now,hash:hash(bytes)};
-  a.sealed=seal(pub,bytes,meta(k,a));
-  const study=studyBytes(rows,k),studyStamp=now;
-  a.study={stamp:studyStamp,hash:hash(study.bytes)};
-  a.study.sealed=seal(pub,study.bytes,studyMeta(k,a));
-  next.unshift(a);changed=true
+  if(next.some(a=>a.target===target))return {logs:next,changed,target,date,locked:true};
+  const built=v37Bytes(rows,k),bytes=built.baseBytes;
+  const a={v:37,target,date,last,stamp:now,hash:hash(bytes)};
+  a.sealed=seal(pub,bytes,v37Meta(k,a));
+  a.study={stamp:now,hash:hash(built.studyBytes)};
+  a.study.sealed=seal(pub,built.studyBytes,v37StudyMeta(k,a));
+  next.unshift(a);changed=true;
+  return {logs:next,changed,target,date,locked:true};
  }
  return {logs:next,changed,target,date,locked:next.some(a=>a.target===target)}
 }
@@ -137,5 +188,5 @@ async function run(dir=__dirname,initial=false){
  if(errors.length)throw Error(errors.join(' / '));
  return doc
 }
-module.exports={run,advance,open,score,hash,flat,cutoff,meta,hitLabel};
+module.exports={run,advance,open,open37,score,hash,flat,cutoff,meta,hitLabel,v37Meta,v37StudyMeta};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1})

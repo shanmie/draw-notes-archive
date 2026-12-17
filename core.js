@@ -16,7 +16,12 @@ const nextDraw=(k,r)=>{
 // Expected next draw date in the Hong Kong calendar.  Macau's public feed is
 // a daily sequence, while Hong Kong normally draws on Tuesday, Thursday and
 // Saturday.  This is an estimate used for display and lateness warnings.
+// Date-only holiday exceptions from the stored HK calendar. No target balls
+// are available here. Without these, the usual week pattern can select the
+// pre-festival year card for the first draw after Lunar New Year.
+const hkFestivalDates=Object.freeze({'2022-01-27':'2022-02-05','2023-01-19':'2023-01-26','2025-01-25':'2025-02-02'});
 const hkNextDate=date=>{
+ if(Object.hasOwn(hkFestivalDates,date))return hkFestivalDates[date];
  const d=new Date(date+'T00:00:00Z');
  for(let i=1;i<=7;i++){d.setUTCDate(d.getUTCDate()+1);if([2,4,6].includes(d.getUTCDay()))return d.toISOString().slice(0,10)}
  return tomorrow(date)
