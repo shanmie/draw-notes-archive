@@ -48,12 +48,31 @@ async function fetchRows(k,base) {
       valid.push({name:c.name,add,latest});
     } catch(e){errors.push(c.name+': '+e.message)}
   }
-  if(!valid.length)throw new Error('没有可用的公开资料'+(errors.length?'：'+errors.join('；'):''));
   valid.sort((a,b)=>b.latest.localeCompare(a.latest));
-  const chosen=valid[0];
-  // If two sources reach the same date but disagree, refuse the batch.
-  const same=valid.filter(x=>x.latest===chosen.latest);
-  for(const x of same)if(JSON.stringify(x.add)!==JSON.stringify(chosen.add))throw new Error('多个公开来源在最新期次存在冲突');
-  return chosen.add;
+  const chosen=valid[0],current=chosen?.add||[];
+  function agree(a,b){
+    for(let i=0;i<Math.min(a.length,b.length);i++)if(String(a[i])!==String(b[i]))throw Error('多个来源对同一期的记录不一致');
+  }
+  for(const entry of valid)agree(current,entry.add);
+  // A successful HTTP response can still be a draw behind. Check by local draw date,
+  // allowing the evening run to settle before the display's late-warning threshold.
+  const last=current.at(-1)||base.at(-1);
+  const date=globalThis.Core?.schedule(k,last)?.date;
+  const due=!date||Date.now()>=Date.parse(date+'T21:30:00+08:00');
+  if(due){
+    let extra;
+    try{
+      extra=k==='hk'?await require('./fallbackHK38.cjs').fetchHK(base):await require('./fallbackMO38.cjs').fetchNew(base);
+    }catch(e){
+      if(/冲突|不一致/.test(e.message))throw e;
+      console.warn(k,'secondary feeds not confirmed:',e.message.slice(0,90));
+    }
+    if(extra){
+      agree(current,extra);
+      if(extra.length>current.length)return extra;
+    }
+  }
+  if(!chosen)throw new Error('没有可用的公开资料'+(errors.length?'：'+errors.join('；'):''));
+  return current;
 }
 module.exports={fetchRows};
