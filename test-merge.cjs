@@ -36,6 +36,10 @@ assert.deepEqual(reconcile('mo9',prior.mo9,[],{...cards.mo9,day:26},at).batch,[]
 assert.deepEqual(reconcile('mo9',prior.mo9,[],{...cards.mo9,issue:359},at).batch,[]);
 assert.equal(dueDate('hk',latest.hk,cards.hk,'2026-12-26'),'2026-12-27');
 assert.equal(dueDate('hk',latest.hk,{...cards.hk,confirmed:false},'2026-12-26'),'2026-12-26');
+require('./core.js');
+assert.equal(Core.schedule('hk',latest.hk,at).date,'2026-12-26');
+assert.equal(Core.schedule('hk',latest.hk,Date.parse('2026-12-26T23:30:00+08:00')).date,'2026-12-27');
+assert.equal(Core.schedule('hk',latest.hk,Date.parse('2026-12-26T23:30:00+08:00')).late,false);
 for(const [year,issue] of [[2026,365],[2028,366]]){
   const card={...cards.mo9,issue,nextIssue:1,month:1,day:1};
   const prefix=[[String(year)+(issue-1),year+'-12-30',1,2,3,4,5,6,7]];

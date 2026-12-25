@@ -30,7 +30,9 @@ const hkClock=stamp=>new Date(Number(stamp)+8*3600000).toISOString().slice(11,16
 const schedule=(k,r,stamp=Date.now())=>{
  const target=nextDraw(k,r);
  if(k!=='hk'&&k!=='mo9'&&k!=='moOld')return {target,date:'',late:false,estimated:false};
- const date=(k==='mo9'||k==='moOld')?tomorrow(r[1]):hkNextDate(r[1]);
+ // Preserve original estimates on already dated records, just as the web client does.
+ const moved=k==='hk'&&r[0]==='26/136'&&r[1]==='2026-12-24'&&stamp>=Date.parse('2026-12-25T10:00:00+08:00');
+ const date=moved?'2026-12-27':(k==='mo9'||k==='moOld')?tomorrow(r[1]):hkNextDate(r[1]);
  const today=day(stamp),late=today>date||(today===date&&hkClock(stamp)>='22:30');
  return {target,date,late,estimated:true}
 };
