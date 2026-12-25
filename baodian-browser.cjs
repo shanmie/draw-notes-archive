@@ -37,7 +37,9 @@ async function collect() {
   const {chromium}=require('playwright-core');
   const browser=await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome',
-    headless:!process.env.DISPLAY, timeout:20000, env:{HOME:process.env.HOME,PATH:process.env.PATH,LANG:'C.UTF-8'}
+    headless:!process.env.DISPLAY, timeout:20000,
+    env:{HOME:process.env.HOME,PATH:process.env.PATH,LANG:'C.UTF-8',
+      ...(process.env.DISPLAY?{DISPLAY:process.env.DISPLAY,XAUTHORITY:process.env.XAUTHORITY}:{})}
   });
   const results=[];
   try {
