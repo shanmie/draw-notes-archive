@@ -5,7 +5,7 @@ require('./records.js');require('./engine.js');require('./core.js');require('./f
 // record and is never regenerated or overwritten by this study.
 require('./gzchart.js');require('./joint29.js');require('./special29.js');
 const Joint29=globalThis.Joint29,Special29=globalThis.Special29;
-const {fetchRows}=require('./fetch28.cjs');
+const {readCards,readRegion,dueDate}=require('./baodian-merge.cjs');
 // moOld is a separate, explicitly labelled old-Macau feed. Its draw calendar
 // follows the same Macau cutoff as mo9, while its rows and archive remain
 // completely independent.
@@ -150,7 +150,8 @@ function advance(k,rows,logs,pub,now){
 function atomic(file,text){
  const temp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,text,{flag:'wx'});assert.equal(fs.readFileSync(temp,'utf8'),text);fs.renameSync(temp,file)
 }
-async function run(dir=__dirname,initial=false){
+async function run(dir=__dirname,initial=false,loader){
+ const cards=readCards(process.env.BAODIAN_CARDS);
  const file=path.join(dir,'archive.json'),pub=fs.readFileSync(path.join(dir,'public.pem'));
  const doc=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(doc.version,1);
  const errors=[];let changed=false;
@@ -167,20 +168,26 @@ async function run(dir=__dirname,initial=false){
    const base=seed.concat(feed.draws);
    if(!initial){
     try{
-     const incoming=await fetchRows(k,base);
+     const incoming=await readRegion(k,base,cards,loader);
      const now=Date.now();
      for(const r of incoming){
       if(r[1]>day(now)||now<cutoff(r[1]))throw Error('Result not due')
      }
      base.push(...incoming)
-    }catch(e){console.warn(k,'Source unavailable, using last validated history.',e.message.slice(0,105))}
+     }catch(e){
+     if(/conflict|冲突|不一致/.test(e.message))throw e;
+     console.warn(k,'Source unavailable, using last validated history.',e.message.slice(0,105))
+    }
    }
    const now=Date.now(),r=advance(k,base,feed.logs,pub,now);
    if(!doc[k]||r.changed||base.length!==seed.length+feed.draws.length){
     changed=true;doc[k]={draws:base.slice(seed.length),logs:r.logs}
    }
    console.log(k,'latest',base.at(-1)[0],'target',r.target,'locked',r.locked,'archives',r.logs.length);
-   if(now>Date.parse(r.date+'T23:59:59+08:00'))errors.push(k+' results overdue');
+   const due=dueDate(k,base.at(-1),cards[k],r.date);
+   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+     k+' · '+base.at(-1)[0]+' · '+base.at(-1)[1]+' · '+(base.length-seed.length-feed.draws.length)+' new\n\n');
+   if(now>Date.parse(due+'T23:59:59+08:00'))errors.push(k+' results overdue');
    if(!r.locked&&now<cutoff(r.date))errors.push(k+' missing forecast')
   }catch(e){errors.push(k+' '+e.message.slice(0,150))}
  }

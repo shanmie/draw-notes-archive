@@ -46,7 +46,10 @@ async function fetchRows(k,base) {
       const add=globalThis.DrawFeed.append(base,parsed,k);
       const latest=parsed.at(-1)?.[1]||'';
       valid.push({name:c.name,add,latest});
-    } catch(e){errors.push(c.name+': '+e.message)}
+    } catch(e){
+      if(/冲突|不一致/.test(e.message))throw e;
+      errors.push(c.name+': '+e.message)
+    }
   }
   valid.sort((a,b)=>b.latest.localeCompare(a.latest));
   const chosen=valid[0],current=chosen?.add||[];
