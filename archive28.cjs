@@ -155,7 +155,10 @@ async function run(dir=__dirname,initial=false,loader){
  const file=path.join(dir,'archive.json'),pub=fs.readFileSync(path.join(dir,'public.pem'));
  const doc=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(doc.version,1);
  const errors=[];let changed=false;
+ const summary=msg=>{if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,msg+'\n')};
+ summary('### 三地开奖同步（北京时间 '+new Date(Date.now()+8*3600000).toISOString().slice(0,16).replace('T',' ')+'）\n\n| 地区 | 最近期号 | 开奖日期 | 特号 | 新增 | 来源核对 |\n| --- | --- | --- | --- | --- | --- |');
  for(const k of keys){
+  const region={hk:'香港',mo9:'新澳门',moOld:'老澳门'}[k],report={source:'保留原记录'};
   try{
    const seedFile=path.join(dir,k+'.json');
    if(!fs.existsSync(seedFile)){
@@ -168,7 +171,7 @@ async function run(dir=__dirname,initial=false,loader){
    const base=seed.concat(feed.draws);
    if(!initial){
     try{
-     const incoming=await readRegion(k,base,cards,loader);
+     const incoming=await readRegion(k,base,cards,loader,report);
      const now=Date.now();
      for(const r of incoming){
       if(r[1]>day(now)||now<cutoff(r[1]))throw Error('Result not due')
@@ -185,11 +188,11 @@ async function run(dir=__dirname,initial=false,loader){
    }
    console.log(k,'latest',base.at(-1)[0],'target',r.target,'locked',r.locked,'archives',r.logs.length);
    const due=dueDate(k,base.at(-1),cards[k],r.date);
-   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-     k+' · '+base.at(-1)[0]+' · '+base.at(-1)[1]+' · '+(base.length-seed.length-feed.draws.length)+' new\n\n');
+   const last=base.at(-1);
+   summary('| '+[region,last[0],last[1],String(last[8]).padStart(2,'0'),base.length-seed.length-feed.draws.length,report.source].join(' | ')+' |');
    if(now>Date.parse(due+'T23:59:59+08:00'))errors.push(k+' results overdue');
    if(!r.locked&&now<cutoff(r.date))errors.push(k+' missing forecast')
-  }catch(e){errors.push(k+' '+e.message.slice(0,150))}
+  }catch(e){summary('| '+region+' | — | — | — | 0 | 核对未通过，暂停该地区写入 |');errors.push(k+' '+e.message.slice(0,150))}
  }
  if(changed)atomic(file,JSON.stringify(doc)+'\n');
  if(errors.length)throw Error(errors.join(' / '));

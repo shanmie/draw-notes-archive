@@ -50,15 +50,28 @@ function reconcile(k,base,rows,card,now=Date.now()){
     return finish([...additions,row],'Baodian confirmed twice '+row[0]);
   return finish(additions,'No continuous new Baodian draw yet');
 }
-async function readRegion(k,base,cards,loader=fetchRows){
-  let rows=[];
+function sourceLabel(k,card,independent,rows,batch,latest){
+  const tail=batch.at(-1);
+  const used=card && tail && match(card,tail);
+  const verified=tail && rows.some(r=>same(r,tail));
+  if(used && verified)return '六合宝典与独立来源一致';
+  if(used && k!=='hk' && card.confirmed)return '六合宝典两次核对一致';
+  if(verified)return '备用公开来源已补入';
+  if(card && match(card,latest))return '六合宝典与现有记录一致';
+  if(!independent)return '未取得可核实的新数据，保留原记录';
+  return card?'六合宝典暂未核实新期，备用来源无新增':'六合宝典未返回有效记录，备用来源无新增';
+}
+async function readRegion(k,base,cards,loader=fetchRows,report){
+  let rows=[],independent=true;
   try{rows=await loader(k,base)}
   catch(e){
     if(/冲突|不一致|mismatch|conflict/i.test(e.message))conflict(k);
+    independent=false;
     console.warn(k,'Independent feeds unavailable or late');
   }
   const result=reconcile(k,base,rows,cards[k]);
-  console.log(label(k),result.note);
+  if(report)report.source=sourceLabel(k,cards[k],independent,rows,result.batch,base.at(-1));
+  console.log(label(k),independent?result.note:'Independent feeds unavailable: '+result.note);
   return result.batch;
 }
 // A same-issue announcement may defer only the overdue warning. It can never change a sealed forecast.
@@ -71,4 +84,4 @@ function dueDate(k,row,card,estimated){
   }
   return estimated;
 }
-module.exports={readCards,reconcile,readRegion,dueDate};
+module.exports={readCards,reconcile,readRegion,dueDate,sourceLabel};

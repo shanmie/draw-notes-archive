@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {readCards,readRegion,reconcile,dueDate}=require('./baodian-merge.cjs');
+const {readCards,readRegion,reconcile,dueDate,sourceLabel}=require('./baodian-merge.cjs');
 const {candidate,parseCards}=require('./baodian.cjs');
 const latest={
   hk:['26/136','2026-12-24',8,24,26,27,40,46,39],
@@ -32,6 +32,11 @@ for(const k of Object.keys(prior)){
   assert.throws(()=>check({...cards[k],nums:[1,2,3,4,5,6,7]},[latest[k]]),/conflict/);
 }
 assert.throws(()=>reconcile('mo9',prior.mo9,[latest.mo9],cards.moOld,at),/conflict/);
+assert.match(sourceLabel('mo9',cards.mo9,false,[],[latest.mo9],prior.mo9.at(-1)),/两次核对/);
+assert.match(sourceLabel('hk',cards.hk,true,[latest.hk],[latest.hk],prior.hk.at(-1)),/独立来源一致/);
+assert.match(sourceLabel('hk',null,true,[latest.hk],[latest.hk],prior.hk.at(-1)),/备用公开来源已补入/);
+assert.match(sourceLabel('hk',null,false,[],[],latest.hk),/保留原记录/);
+assert.match(sourceLabel('hk',null,true,[],[],latest.hk),/备用来源无新增/);
 assert.deepEqual(reconcile('mo9',prior.mo9,[],{...cards.mo9,day:26},at).batch,[]);
 assert.deepEqual(reconcile('mo9',prior.mo9,[],{...cards.mo9,issue:359},at).batch,[]);
 assert.equal(dueDate('hk',latest.hk,cards.hk,'2026-12-26'),'2026-12-27');
