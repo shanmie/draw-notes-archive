@@ -1,16 +1,21 @@
 name: Check public draw pages on hosted browsers
 on:
   workflow_dispatch:
+    inputs:
+      browser:
+        description: Standard hosted browser
+        required: true
+        type: choice
+        options:
+          - chrome-macos-intel
+          - chrome-macos-arm
+          - edge-windows
 permissions:
   contents: read
 jobs:
   browser:
     if: github.ref == 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ inputs.browser == 'edge-windows' && 'windows-latest' || inputs.browser == 'chrome-macos-arm' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
