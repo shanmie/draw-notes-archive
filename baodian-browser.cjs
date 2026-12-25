@@ -9,14 +9,22 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function read(page) {
   const resp = await page.goto(homepage, {waitUntil:'domcontentloaded',timeout:22000});
   if (!resp?.ok()) throw Error('HTTP '+(resp?.status() || 'error'));
-  let cards = {};
+  let cards = {},lastText='';
   // The heading often appears before the special number. Check all three independently.
-  for (let n=0; n<18; n++) {
+  for (let n=0; n<30; n++) {
     if (new URL(page.url()).origin !== new URL(homepage).origin) throw Error('Unexpected redirect');
-    const text = await page.locator('body').innerText({timeout:3500});
-    cards = parseCards(text.slice(0,20000));
+    lastText = (await page.locator('body').innerText({timeout:3500})).slice(0,20000);
+    cards = parseCards(lastText);
     if (regions.every(k => cards[k])) break;
     await sleep(800);
+  }
+  if(!regions.every(k=>cards[k])){
+    const title=await page.title();
+    const kind=/验证|安全检查|challenge|verification|captcha/i.test(title)?'verification page':
+      /六合宝典/.test(title)?'Baodian homepage':'other page';
+    const headings=(lastText.match(/(?:香港|新澳门|澳门)\s*第\s*\d+\s*期/g)||[]).length;
+    console.log('Incomplete public draw page:',kind,'region headings',headings,'characters',lastText.length);
+    if(kind==='verification page')throw Error('Verification required');
   }
   return cards;
 }
@@ -24,29 +32,27 @@ async function collect() {
   const {chromium}=require('playwright-core');
   const browser=await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome',
-    headless:true, timeout:20000, env:{HOME:process.env.HOME,PATH:process.env.PATH,LANG:'C.UTF-8'}
+    headless:!process.env.DISPLAY, timeout:20000, env:{HOME:process.env.HOME,PATH:process.env.PATH,LANG:'C.UTF-8'}
   });
   const results=[];
   try {
     for (let attempt=0;attempt<3;attempt++) {
       const ctx=await browser.newContext({
-        locale:'zh-CN',timezoneId:'Asia/Hong_Kong',viewport:{width:420,height:900},
-        serviceWorkers:'block',acceptDownloads:false
+        locale:'zh-CN',timezoneId:'Asia/Hong_Kong',viewport:{width:1280,height:900},acceptDownloads:false
       });
       try {
         const page=await ctx.newPage();
-        await ctx.route('**/*',route=>{
-          const r=route.request(), u=new URL(r.url());
-          const main = r.isNavigationRequest() && r.resourceType()==='document';
-          if (u.protocol!=='https:' || (main && u.origin!==new URL(homepage).origin) ||
-              ['image','font','media'].includes(r.resourceType())) return route.abort();
-          return route.continue();
-        });
+        // Load the normal public page and its resources. Do not interact with verification prompts.
+        page.on('popup',popup=>popup.close().catch(()=>{}));
         const observed=await read(page);
         results.push(observed);
         console.log('Public card issues',regions.map(k=>k+'='+(observed[k]?.issue||'pending')).join(' '));
         if (regions.every(k=>results.filter(x=>x[k]&&JSON.stringify(x[k])===JSON.stringify(observed[k])).length>=2)) break;
       } catch(err) {
+        if(err.message==='Verification required'){
+          console.warn('::warning::Public site verification required. Stopping public page checks for this run.');
+          break;
+        }
         const detail=err.message.match(/net::ERR_[A-Z_]+|HTTP \d+|Timeout|Unexpected redirect/i);
         console.log('Card read unavailable:',detail?.[0]||'no verified response');
       } finally { await ctx.close(); }
