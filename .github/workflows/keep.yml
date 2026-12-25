@@ -36,7 +36,7 @@ jobs:
         run: |
           export NODE_PATH="$RUNNER_TEMP/driver/node_modules"
           export CHROME_BIN="$(command -v google-chrome)"
-          node baodian-browser.cjs
+          xvfb-run -a node baodian-browser.cjs
   update:
     needs: public-cards
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
