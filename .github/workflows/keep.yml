@@ -1,6 +1,9 @@
 name: Keep draw archives
 on:
   schedule:
+    # UTC+8: first check at 21:31, followed by five evening retries.
+    - cron: '31,36,41,51 13 * * *'
+    - cron: '1,15 14 * * *'
     - cron: '17 0,4,9,14,15,20 * * *'
   workflow_dispatch:
   push:
@@ -12,18 +15,47 @@ concurrency:
   group: archive-main
   cancel-in-progress: false
 permissions:
-  contents: write
+  contents: read
 jobs:
-  update:
+  public-cards:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 4
+    outputs:
+      cards: ${{ steps.collect.outputs.cards }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install the browser driver for the hosted Chrome
+        run: npm install --prefix "$RUNNER_TEMP/driver" --ignore-scripts --no-audit --no-fund --fetch-retries=1 --fetch-timeout=20000 playwright-core@1.56.1
+        continue-on-error: true
+      - id: collect
+        name: Read three public draw cards from Baodian
+        continue-on-error: true
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/driver/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          node baodian-browser.cjs
+  update:
+    needs: public-cards
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: main
           persist-credentials: true
+      - name: Check dates, conflicts and continuity without live inputs
+        run: |
+          node test-baodian.cjs
+          node test-merge.cjs
       - name: Validate feeds, compare past forecasts, seal the next five
+        env:
+          BAODIAN_CARDS: ${{ needs.public-cards.outputs.cards }}
         shell: bash
         run: |
           set -euo pipefail
