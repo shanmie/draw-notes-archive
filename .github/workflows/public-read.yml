@@ -31,31 +31,47 @@ jobs:
           const {parseCards} = require('./baodian.cjs');
           const keys = ['hk','mo9','moOld'];
           const start = 'https://6fr12149966.49966gd.app:8445/ok.html';
+          let step='launch',navigation=0;
+          function problem(e){
+            return String(e.message).match(/net::ERR_[A-Z_]+|Timeout|timed out|not found|not installed|navigation|context was destroyed|executable doesn't exist|Target closed|closed|connect|crashed|Protocol error|Executable|launch|page\.goto|page\.title|interrupted|ENOTFOUND|ECONNRESET|SSL|disconnected/i)?.[0]||'unavailable';
+          }
           async function run(){
             const channel=process.platform==='win32'?'msedge':'chrome';
-            const browser=await chromium.launch({channel,headless:true});
+            const browser=await chromium.launch({channel,headless:true,timeout:50000});
             let outcome='no published cards';
             try{
+              step='open blank page';
               const page=await browser.newPage({locale:'zh-CN',timezoneId:'Asia/Hong_Kong',acceptDownloads:false});
-              const response=await page.goto(start,{waitUntil:'domcontentloaded',timeout:30000});
-              for(let i=0;i<35;i++){
-                if(new URL(page.url()).origin!==new URL(start).origin){outcome='different origin';break}
-                const title=await page.title();
-                const body=(await page.locator('body').innerText({timeout:5000})).slice(0,20000);
-                if(/站点创建成功|本页面由系统自动生成/.test(body)){outcome='default hosting page';break}
-                if(/六合宝典/.test(title)){
-                  const cards=parseCards(body);
-                  if(keys.every(k=>cards[k])){
-                    outcome='all three public cards';
-                    console.log(JSON.stringify(cards));
-                    break;
+              page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigation++});
+              step='load public URL';
+              const response=await page.goto(start,{waitUntil:'commit',timeout:45000});
+              console.log('Public response',response?.status());
+              if(!response?.ok())return;
+              step='read drawn numbers';
+              for(let i=0;i<50;i++){
+                try{
+                  if(new URL(page.url()).origin!==new URL(start).origin){outcome='different origin';break}
+                  const title=await page.title();
+                  const body=(await page.locator('body').innerText({timeout:2500})).slice(0,20000);
+                  if(/站点创建成功|本页面由系统自动生成/.test(body)){outcome='default hosting page';break}
+                  if(/六合宝典/.test(title)){
+                    const cards=parseCards(body);
+                    if(keys.every(k=>cards[k])){
+                      outcome='all three public cards';
+                      console.log(JSON.stringify(cards));
+                      break;
+                    }
                   }
+                  if(/验证|security|challenge|captcha/i.test(title))outcome='verification page';
+                  else if(body.length>0)outcome='no validated results';
+                }catch(e){
+                  if(page.isClosed())throw e;
+                  if(i%10===0)console.log('Loading document',problem(e));
                 }
-                if(i===34 && /验证|security|challenge|captcha/i.test(title))outcome='verification page';
                 await new Promise(resolve=>setTimeout(resolve,1000));
               }
-              console.log('Read status:',channel,response?.status(),outcome);
-            } finally {await browser.close()}
+              console.log('Read status:',channel,response?.status(),outcome,navigation);
+            } finally {await browser.close().catch(()=>{})}
           }
-          run().catch(e=>{console.log('Check unavailable:',String(e.message).match(/net::ERR_[A-Z_]+|Timeout|not found|not installed/i)?.[0]||'browser error');process.exitCode=1})
+          run().catch(e=>{console.log('Check unavailable:',step,problem(e),navigation);process.exitCode=1})
           JS
