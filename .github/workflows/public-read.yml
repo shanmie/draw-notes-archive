@@ -7,6 +7,7 @@ on:
         required: true
         type: choice
         options:
+          - chrome-ubuntu
           - chrome-macos-intel
           - chrome-macos-arm
           - edge-windows
@@ -15,7 +16,7 @@ permissions:
 jobs:
   browser:
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ inputs.browser == 'edge-windows' && 'windows-latest' || inputs.browser == 'chrome-macos-arm' && 'macos-latest' || 'macos-15-intel' }}
+    runs-on: ${{ inputs.browser == 'chrome-ubuntu' && 'ubuntu-latest' || inputs.browser == 'edge-windows' && 'windows-latest' || inputs.browser == 'chrome-macos-arm' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -53,16 +54,17 @@ jobs:
                   if(new URL(page.url()).origin!==new URL(start).origin){outcome='different origin';break}
                   const title=await page.title();
                   const body=(await page.locator('body').innerText({timeout:2500})).slice(0,20000);
-                  if(/站点创建成功|本页面由系统自动生成/.test(body)){outcome='default hosting page';break}
-                  if(/六合宝典/.test(title)){
+                  if(/站点创建成功|本页面由系统自动生成/.test(body)){
+                    if(i===0)console.log('Initial default page, waiting for normal navigation');
+                    outcome='default hosting page';
+                  }else if(/六合宝典/.test(title)){
                     const cards=parseCards(body);
                     if(keys.every(k=>cards[k])){
                       outcome='all three public cards';
                       console.log(JSON.stringify(cards));
                       break;
                     }
-                  }
-                  if(/验证|security|challenge|captcha/i.test(title))outcome='verification page';
+                  }else if(/验证|security|challenge|captcha/i.test(title))outcome='verification page';
                   else if(body.length>0)outcome='no validated results';
                 }catch(e){
                   if(page.isClosed())throw e;
@@ -71,7 +73,51 @@ jobs:
                 await new Promise(resolve=>setTimeout(resolve,1000));
               }
               console.log('Read status:',channel,response?.status(),outcome,navigation);
+              const message=outcome==='all three public cards'?'三地开奖栏均可读取':outcome==='default hosting page'?'只返回建站默认页，未取得开奖数据':'未读取到完整三地开奖栏';
+              require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### 六合宝典原址检查\n\n'+message+'。\n');
             } finally {await browser.close().catch(()=>{})}
           }
           run().catch(e=>{console.log('Check unavailable:',step,problem(e),navigation);process.exitCode=1})
+          JS
+  replay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Restore the latest public result from independent feeds in memory
+        run: |
+          node <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          require('./archive28.cjs');
+          const {fetchRows}=require('./fetch28.cjs');
+          const {reconcile}=require('./baodian-merge.cjs');
+          const pub=require('./archive.json');
+          const labels={hk:'香港',mo9:'新澳门',moOld:'老澳门'};
+          async function restore(k) {
+            const prior=require('./'+k+'.json').concat(pub[k].draws);
+            const missing=prior.pop();
+            const rows=await fetchRows(k,prior);
+            const batch=reconcile(k,prior,rows,null).batch;
+            assert.deepEqual(batch[0],missing);
+            assert.deepEqual(reconcile(k,prior.concat(batch),batch,null).batch,[]);
+            return [labels[k],missing[0],missing[1],missing.slice(2,8).map(n=>String(n).padStart(2,'0')).join(' '),String(missing[8]).padStart(2,'0'),'完整补回，重复新增 0 期'].join(' | ');
+          }
+          async function check(){
+            const summary=['### 备用来源实测（只读）','','在内存中取出各地最后一期，关闭六合宝典输入，联网取回后对照完整记录。不会改写正式归档。','','| 地区 | 期号 | 开奖日期 | 正码 | 特号 | 核对结果 |','| --- | --- | --- | --- | --- | --- |'];
+            const keys=Object.keys(labels);
+            const tests=await Promise.allSettled(keys.map(restore));
+            tests.forEach((t,i)=>{
+              if(t.status==='fulfilled')summary.push('| '+t.value+' |');
+              else {
+                process.exitCode=1;
+                summary.push('| '+labels[keys[i]]+' | — | — | — | — | 未能独立补回 |');
+              }
+            });
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n');
+            console.log(summary.join('\n'));
+          }
+          check().catch(()=>{process.exitCode=1});
           JS
