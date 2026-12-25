@@ -22,7 +22,7 @@ async function read(page) {
   if (!resp?.ok()) throw Error('HTTP '+(resp?.status() || 'error'));
   let cards = {},lastText='';
   // The heading often appears before the special number. Check all three independently.
-  for (let n=0; n<45; n++) {
+  for (let n=0; n<29; n++) {
     if (new URL(page.url()).origin !== new URL(homepage).origin) throw Error('Unexpected redirect');
     lastText = (await page.locator('body').innerText({timeout:3500})).slice(0,20000);
     cards = parseCards(lastText);
@@ -34,7 +34,13 @@ async function read(page) {
     const pageNames=['六合宝典','安全验证','安全检查','正在加载','访问受限','Access Denied','403 Forbidden','404 Not Found','Just a moment...'];
     const kind=/验证|安全检查|challenge|verification|captcha/i.test(title)?'verification page':
       /六合宝典/.test(title)?'Baodian homepage':'other page';
-    // Only classify the public response. Keep URLs, untrusted markup, IDs and cookies out of logs.
+    // The public site may send a short, static notice to hosted browsers in place of its normal app.
+    // Restrict this one diagnostic to the known 5-line public notice. No URLs, IDs or markup.
+    if(stats.scripts===0 && title.length===10 && lastText.length===103 && lastText.split('\n').length===5 &&
+       !/\d/.test(lastText) && lastText.includes('页面')){
+      const notice=s=>s.replace(/[^\u4e00-\u9fff。！？、，]/g,'').slice(0,65);
+      console.log('Public site notice:',notice(title),notice(lastText));
+    }
     const phrases=['禁止','美國','境外','海外','地區','服務','暫停','進入','載入','維護','打開','關閉','網絡','飛機','環境','瀏覽','不支援','允許','訪問','國家','網頁','當前','提示','連線','驗證','網站','整理','登入','限制','授权','页面','服务','网站','登录','提示','客户端','页面','当前','中国','美国','地图','授权','防护','支持','启用','检查','检测','链接','时间','秒','繁忙','操作','检测','限制','外部','区域','海外','地区','国家','访问','拒绝','拦截','验证','环境','网络','错误','代理','安全','升级','跳转','浏览器','线路','大陆','保护','防火墙','证书','异常','超时','阻止','不支持','已停止','微信','手机','请使用','请打开','网址','维护','域名','加载','刷新','重试','点击','继续','browser','unusual','please','malicious','origin','denied','forbidden','allowed','server','client','failed','load','user','location','enable','unsupported','network','trouble','sorry','limit','service','traffic','permission','bad','temporarily','missing','not','code','page','nginx','bot','down','valid','domain','China','CDN','retry','navigation','blocked','does','too many','blocked','Access','China','region','country','restricted','protection','security','verify','javascript','loading','captcha','unavailable','redirect','error','Unsupported','request','proxy','VPN','403','404','502','503'];
     const markers=phrases.filter(s=>(title+' '+lastText).toLowerCase().includes(s.toLowerCase()));
     console.log('Public page status',pageNames.includes(title)?title:'unclassified',JSON.stringify(markers));
