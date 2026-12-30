@@ -81,14 +81,28 @@ function open37(privateKey,k,a){
  }
  return {v:37,target:a.target,date:a.date,last:a.last,stamp:a.stamp,hash:a.hash,groups:base,base,five:study?.five||null,joint:study?.joint||null,actual:a.actual||null,scores,checked:a.checked||null,study};
 }
+// HKJC notice, 27 Dec 2026. The 29 and 31 Dec draws were cancelled.
+// Keep the original sealed ticket in place. Never transfer its date or score.
+const hkBreak=row=>row?.[0]==='26/137'&&row[1]==='2026-12-27';
 function advance(k,rows,logs,pub,now){
- const last=rows.at(-1),{target,date}=Core.schedule(k,last,now);
+ const last=rows.at(-1),{target,date}=k==='hk'&&hkBreak(last)
+   ?{target:'27/001',date:'2027-01-02'}:Core.schedule(k,last,now);
+ const pause=k==='hk'?rows.findIndex(hkBreak):-1;
+ if(pause>=0&&rows[pause+1]){
+  const next=rows[pause+1];
+  assert(next[0]==='27/001'&&next[1]==='2027-01-02'&&now>=Date.parse('2027-01-02T21:30:00+08:00'),
+    'Hong Kong calendar conflict after 26/137');
+ }
  const next=logs.slice();let changed=false;
  const seen=new Set();
  for(let i=0;i<next.length;i++){
   const a=next[i];assert(!seen.has(a.target));seen.add(a.target);
   assert(a.v===undefined||a.v===37,'Unsupported archive version');
   assert(a.stamp<cutoff(a.date)&&a.stamp<=now&&a.sealed&&a.hash);
+  if(pause>=0&&a.target==='26/138'&&a.date==='2026-12-29'&&hkBreak(a.last)){
+   assert.deepEqual(a.last,rows[pause]);assert(!a.actual&&!a.results&&!a.study?.results);
+   continue;
+  }
   const pos=rows.findIndex(x=>x[0]===a.target);
   if(pos<0){
    if(a.actual||a.last[0]!==last[0])throw Error('Historical target mismatched');
@@ -187,7 +201,7 @@ async function run(dir=__dirname,initial=false,loader){
     changed=true;doc[k]={draws:base.slice(seed.length),logs:r.logs}
    }
    console.log(k,'latest',base.at(-1)[0],'target',r.target,'locked',r.locked,'archives',r.logs.length);
-   const due=dueDate(k,base.at(-1),cards[k],r.date);
+   const due=k==='hk'&&hkBreak(base.at(-1))?r.date:dueDate(k,base.at(-1),cards[k],r.date);
    const last=base.at(-1);
    summary('| '+[region,last[0],last[1],String(last[8]).padStart(2,'0'),base.length-seed.length-feed.draws.length,report.source].join(' | ')+' |');
    if(now>Date.parse(due+'T23:59:59+08:00'))errors.push(k+' results overdue');
