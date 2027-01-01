@@ -61,7 +61,49 @@ function sourceLabel(k,card,independent,rows,batch,latest){
   if(!independent)return '未取得可核实的新数据，保留原记录';
   return card?'六合宝典暂未核实新期，备用来源无新增':'六合宝典未返回有效记录，备用来源无新增';
 }
+// Only the live mo9 row goes through the two-page check. Keep the ordinary
+// historical importer for missed prior dates and exclude today's row from it.
+async function readNewMacau(base,card,report,options={}){
+ const {verifyCurrent}=require('./new-macau.cjs');
+ const {clock=Date.now,fetcher=fetch,previous=fetchRows,sleep=ms=>new Promise(r=>setTimeout(r,ms))}=options;
+ const today=day(clock()),latest=base.at(-1);
+ if(card?.conflict)conflict('mo9');
+ const past=addDays(latest[1],1)<today
+  ?(await previous('mo9',base)).filter(r=>r[1]<today)
+  :[];
+ const history=base.concat(past);
+ const held=card&&history.slice(-3).find(r=>card.issue===Number(r[0].slice(-3)));
+ if(held&&!match(card,held))conflict('mo9');
+ const last=history.at(-1);
+ const finish=(extra,description)=>{
+  if(report)report.source=description;
+  console.log('New Macau',description);
+  return reconcile('mo9',base,past.concat(extra),null,clock()).batch;
+ };
+ if(last[1]>=today||addDays(last[1],1)!==today||clock()<Date.parse(today+'T21:35:00+08:00'))
+  return finish([],past.length?'历史补齐':'未到新期或已归档');
+ for(let attempt=0;attempt<2;attempt++){
+  if(day(clock())!==today)break;
+  try{
+   const result=await verifyCurrent(history,card,fetcher,clock);
+   if(result)return finish([result.row],result.source);
+   break;
+  }catch(err){
+   if(/冲突|不一致|conflict/i.test(err.message))conflict('mo9');
+   if(attempt===0&&clock()<Date.parse(today+'T21:45:00+08:00')&&
+      (err.pending||/未就绪|未取得|时间无效|快查无新鲜/.test(err.message))){
+    await sleep(21000);
+    continue;
+   }
+   console.warn('New Macau checks pending:',err.message.slice(0,90));
+   break;
+  }
+ }
+ return finish([],'等待新澳门当期双源核验');
+}
+
 async function readRegion(k,base,cards,loader=fetchRows,report){
+  if(k==='mo9'&&loader===fetchRows)return readNewMacau(base,cards.mo9,report);
   let rows=[],independent=true;
   try{rows=await loader(k,base)}
   catch(e){
@@ -84,4 +126,4 @@ function dueDate(k,row,card,estimated){
   }
   return estimated;
 }
-module.exports={readCards,reconcile,readRegion,dueDate,sourceLabel};
+module.exports={readNewMacau,readCards,reconcile,readRegion,dueDate,sourceLabel};
