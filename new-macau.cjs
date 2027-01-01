@@ -1,6 +1,7 @@
 'use strict';
 // Public new-Macau results only. Compare the seven positions before sorting the first six.
 const {candidate,addDays}=require('./baodian.cjs');
+const extraDraws=require('./corroborate.cjs');
 const {createHash}=require('node:crypto');
 const CSV='https://raw.githubusercontent.com/marksixdata/marksix-draws-dataset/main/data/macau.csv';
 
@@ -195,7 +196,7 @@ async function capture(role,url,fetcher,clock){
  try{
   const r=await fetcher(url,{
    signal:AbortSignal.timeout(6500),cache:'no-store',redirect:'error',credentials:'omit',
-   headers:{accept:role==='relay'||role==='api'?'application/json':role==='csv'?'text/csv':'text/html'}
+   headers:{accept:['relay','api','xamApi','h138'].includes(role)?'application/json':role==='csv'?'text/csv':'text/html'}
   });
   meta.http=r.status;
   for(const [key,name] of Object.entries({control:'cache-control',date:'date',age:'age',cache:'cf-cache-status',warning:'warning'}))
@@ -258,18 +259,30 @@ async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
  const monthly=!book&&!rawCsv?await get('xam',xamUrl(day)):null;
  const pair=await history;
  let other=book?{row:book,order:card.nums}:rawCsv;
+ async function fallback(primary,hint){
+  const seeds=[];
+  if(rawCsv)seeds.push({key:'csv',...rawCsv,meta:csv.meta});
+  else if(other&&!book)seeds.push({key:'xam',...other,meta:monthly.meta});
+  if(primary)seeds.push(primary);
+  const result=await extraDraws.choose(base,day,get,clock,seeds);
+  if(!result||result.until<=clock()||clock()-start>=60000)pending('等待 XAM 或 CSV 与历史来源核实');
+  if(hint?.order&&hint.order.join()!==result.order.join())throw Error('快查与备用来源原序冲突');
+  if(book&&card.nums.join()!==result.order.join())throw Error('宝典与备用来源原序冲突');
+  return {row:result.row,source:result.source+' 逐球一致，已核历史衔接'};
+ }
  if(!other){
-  if(monthly?.error)pending('等待 XAM 或 CSV');
-  try{other=parseXam(monthly.text,clock(),day,last)}
-  catch(e){if(e.message.includes('未就绪'))pending(e.message);throw e}
+  if(monthly?.error&&!unavailable(monthly))pending('等待 XAM 或 CSV');
+  if(!monthly?.error)try{other=parseXam(monthly.text,clock(),day,last)}
+  catch(e){if(!e.message.includes('最新记录未就绪')||monthly.text.includes('第 '+target+' 期'))throw e}
  }
  let order=[],row,via='188 原页';
  if(pair?.every(unavailable)){
   // The relay counts only as the 188 observation. The other positions
   // must come from this job's own dated CSV or monthly page request.
-  if(book)pending('等待 188 与宝典核对');
   const data=await get('relay',RELAY);
-  if(unavailable(data))pending('快查暂不可用');
+  const hint=extraDraws.hint(data,day);
+  if(hint?.conflict)throw Error('快查报告来源冲突');
+  if(book||!other||unavailable(data)||hint?.pending||hint?.other)return fallback(null,hint);
   const proof=readRelay(data,slot,target,day,clock());
   row=proof.row;order=proof.order;via='188 快查';
  }else if(pair){
@@ -279,6 +292,7 @@ async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
   if(direct.error)throw Error('188 原页无效');
   row=parseHistory(direct.text,clock(),order,day);
  }
+ if(!other)return fallback({key:'primary',row,order,meta:pair?pair[0].meta:direct.meta});
  if(row[0]!==target||row[1]!==day||[other,rawCsv].some(r=>r&&(r.row.join()!==row.join()||r.order.join()!==order.join())))
   throw Error('新澳门来源或七球顺序冲突');
  if(clock()-start>=60000||localDay(clock())!==day)pending('本次核对过期');
