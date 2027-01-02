@@ -1,6 +1,5 @@
 'use strict';
 // Public new-Macau results only. Compare the seven positions before sorting the first six.
-const {candidate,addDays}=require('./baodian.cjs');
 const extraDraws=require('./corroborate.cjs');
 const {createHash}=require('node:crypto');
 const CSV='https://raw.githubusercontent.com/marksixdata/marksix-draws-dataset/main/data/macau.csv';
@@ -225,20 +224,12 @@ const localDay=ms=>new Date(ms+28800000).toISOString().slice(0,10);
 function pending(message){
  const err=Error(message);err.pending=true;throw err;
 }
-async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
+async function verifyCurrent(base,fetcher=fetch,clock=Date.now){
  const start=clock(),day=localDay(start),slot=due('mo',day),last=base.at(-1);
  if(!last||start<slot||last[1]>=day)return null;
  const target=day.slice(0,4)+String(dayOfYear(day)).padStart(3,'0');
  normalize(last,'mo',day);
  if(!consecutive(last,[target,day],'mo'))return null;
- if(card?.conflict)throw Error('宝典来源冲突');
- // A previous card may still be on screen. It cannot confirm a new draw.
- if(card&&card.issue===Number(last[0].slice(-3))){
-  if(normalize([last[0],last[1],...card.nums],'mo',day).join()!==last.join())throw Error('宝典上一期冲突');
-  card=null;
- }
- const book=card?candidate('mo9',card,base,start):null;
- if(card&&(!book||book[0]!==target))throw Error('宝典期号日期冲突');
  const get=(role,url)=>capture(role,url,fetcher,clock);
  const [direct,csv]=await Promise.all([get('history',HISTORY_URL),get('csv',CSV)]);
  let rawCsv=null;
@@ -256,18 +247,17 @@ async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
   }catch(e){if(!e.message.startsWith('CSV 尚未更新'))throw e}
  }else if(!unavailable(csv))throw Error('CSV 未核实');
  const history=unavailable(direct)?Promise.all([get('api',API188+'latest'),get('api',API188+'draws')]):null;
- const monthly=!book&&!rawCsv?await get('xam',xamUrl(day)):null;
+ const monthly=!rawCsv?await get('xam',xamUrl(day)):null;
  const pair=await history;
- let other=book?{row:book,order:card.nums}:rawCsv;
+ let other=rawCsv;
  async function fallback(primary,hint){
   const seeds=[];
   if(rawCsv)seeds.push({key:'csv',...rawCsv,meta:csv.meta});
-  else if(other&&!book)seeds.push({key:'xam',...other,meta:monthly.meta});
+  else if(other)seeds.push({key:'xam',...other,meta:monthly.meta});
   if(primary)seeds.push(primary);
   const result=await extraDraws.choose(base,day,get,clock,seeds);
   if(!result||result.until<=clock()||clock()-start>=60000)pending('等待 XAM 或 CSV 与历史来源核实');
   if(hint?.order&&hint.order.join()!==result.order.join())throw Error('快查与备用来源原序冲突');
-  if(book&&card.nums.join()!==result.order.join())throw Error('宝典与备用来源原序冲突');
   return {row:result.row,source:result.source+' 逐球一致，已核历史衔接'};
  }
  if(!other){
@@ -282,7 +272,7 @@ async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
   const data=await get('relay',RELAY);
   const hint=extraDraws.hint(data,day);
   if(hint?.conflict)throw Error('快查报告来源冲突');
-  if(book||!other||unavailable(data)||hint?.pending||hint?.other)return fallback(null,hint);
+  if(!other||unavailable(data)||hint?.pending||hint?.other)return fallback(null,hint);
   const proof=readRelay(data,slot,target,day,clock());
   row=proof.row;order=proof.order;via='188 快查';
  }else if(pair){
@@ -296,7 +286,7 @@ async function verifyCurrent(base,card,fetcher=fetch,clock=Date.now){
  if(row[0]!==target||row[1]!==day||[other,rawCsv].some(r=>r&&(r.row.join()!==row.join()||r.order.join()!==order.join())))
   throw Error('新澳门来源或七球顺序冲突');
  if(clock()-start>=60000||localDay(clock())!==day)pending('本次核对过期');
- return {row,source:via+'与'+(book?'宝典':rawCsv?'公开 CSV':'直连 XAM')+' 逐球一致'};
+ return {row,source:via+'与'+(rawCsv?'公开 CSV':'直连 XAM')+' 逐球一致'};
 }
 
 module.exports={verifyCurrent};

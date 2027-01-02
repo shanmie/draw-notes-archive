@@ -5,7 +5,7 @@ require('./records.js');require('./engine.js');require('./core.js');require('./f
 // record and is never regenerated or overwritten by this study.
 require('./gzchart.js');require('./joint29.js');require('./special29.js');
 const Joint29=globalThis.Joint29,Special29=globalThis.Special29;
-const {readCards,readRegion,dueDate}=require('./baodian-merge.cjs');
+const {readRegion,dueDate}=require('./independent-merge.cjs');
 // moOld is a separate, explicitly labelled old-Macau feed. Its draw calendar
 // follows the same Macau cutoff as mo9, while its rows and archive remain
 // completely independent.
@@ -165,7 +165,6 @@ function atomic(file,text){
  const temp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,text,{flag:'wx'});assert.equal(fs.readFileSync(temp,'utf8'),text);fs.renameSync(temp,file)
 }
 async function run(dir=__dirname,initial=false,loader){
- const cards=readCards(process.env.BAODIAN_CARDS);
  const file=path.join(dir,'archive.json'),pub=fs.readFileSync(path.join(dir,'public.pem'));
  const doc=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(doc.version,1);
  const errors=[];let changed=false;
@@ -185,7 +184,7 @@ async function run(dir=__dirname,initial=false,loader){
    const base=seed.concat(feed.draws);
    if(!initial){
     try{
-     const incoming=await readRegion(k,base,cards,loader,report);
+     const incoming=await readRegion(k,base,loader,report);
      const now=Date.now();
      for(const r of incoming){
       if(r[1]>day(now)||now<cutoff(r[1]))throw Error('Result not due')
@@ -201,7 +200,7 @@ async function run(dir=__dirname,initial=false,loader){
     changed=true;doc[k]={draws:base.slice(seed.length),logs:r.logs}
    }
    console.log(k,'latest',base.at(-1)[0],'target',r.target,'locked',r.locked,'archives',r.logs.length);
-   const due=k==='hk'&&hkBreak(base.at(-1))?r.date:dueDate(k,base.at(-1),cards[k],r.date);
+   const due=k==='hk'&&hkBreak(base.at(-1))?r.date:dueDate(k,base.at(-1),r.date);
    const last=base.at(-1);
    summary('| '+[region,last[0],last[1],String(last[8]).padStart(2,'0'),base.length-seed.length-feed.draws.length,report.source].join(' | ')+' |');
    if(now>Date.parse(due+'T23:59:59+08:00'))errors.push(k+' results overdue');

@@ -41,7 +41,7 @@ function fetcher({ xam = true, csvText = csv(), quickBody = quick, all188Down = 
   };
 }
 async function accepted(opts = {}) {
-  const got = await verifyCurrent(base, null, fetcher(opts), () => now);
+  const got = await verifyCurrent(base, fetcher(opts), () => now);
   assert.deepEqual(got?.row, target, 'accepted row preserves the six-number sort and special number');
   return got;
 }
@@ -51,59 +51,56 @@ async function accepted(opts = {}) {
   await accepted({csvText:null});
 
   // Before the 21:35 cutoff, a complete-looking page is still rejected.
-  assert.equal(await verifyCurrent(base, null, fetcher(), () => Date.parse('2028-01-01T21:34:59+08:00')), null);
+  assert.equal(await verifyCurrent(base, fetcher(), () => Date.parse('2028-01-01T21:34:59+08:00')), null);
 
   // A stale relay receipt cannot certify a draw.
   const stale = structuredClone(quick);
   stale.at = new Date(now - 90000).toISOString();
-  await assert.rejects(verifyCurrent(base, null, fetcher({quickBody:stale}), () => now), /时间无效/);
+  await assert.rejects(verifyCurrent(base, fetcher({quickBody:stale}), () => now), /时间无效/);
 
   // A single 188 group is insufficient, even when the seven numbers look valid.
   const oneSource = structuredClone(quick);
   oneSource.areas.mo.groups = ['188'];
-  await assert.rejects(verifyCurrent(base,null,fetcher({quickBody:oneSource}),()=>now), /未取得/);
+  await assert.rejects(verifyCurrent(base,fetcher({quickBody:oneSource}),()=>now), /未取得/);
 
   // Wrong order and wrong date are vetoes, never a best-effort write.
   const wrongOrder = structuredClone(quick);
   wrongOrder.areas.mo.balls = [11, 3, 19, 27, 35, 43, 47];
-  await assert.rejects(verifyCurrent(base,null,fetcher({quickBody:wrongOrder}),()=>now), /顺序冲突/);
+  await assert.rejects(verifyCurrent(base,fetcher({quickBody:wrongOrder}),()=>now), /顺序冲突/);
   const wrongDate = structuredClone(quick);
   wrongDate.areas.mo.date = '2028-01-02';
-  await assert.rejects(verifyCurrent(base,null,fetcher({quickBody:wrongDate}),()=>now), /未取得/);
+  await assert.rejects(verifyCurrent(base,fetcher({quickBody:wrongDate}),()=>now), /未取得/);
 
   // A conflicting direct source must raise a conflict and stop the write.
   const conflictCsv = csv(['2028001', '2028-01-01', 3, 11, 19, 27, 35, 43, 48]);
-  await assert.rejects(() => verifyCurrent(base, null, fetcher({ csvText: conflictCsv }), () => now), /conflict|冲突|mismatch/i);
+  await assert.rejects(() => verifyCurrent(base, fetcher({ csvText: conflictCsv }), () => now), /conflict|冲突|mismatch/i);
 
   // An incomplete base, a gap, or a different region must never be bridged.
-  assert.equal(await verifyCurrent(base.slice(0, 2), null, fetcher(), () => now), null);
+  assert.equal(await verifyCurrent(base.slice(0, 2), fetcher(), () => now), null);
   const gap = [...base.slice(0, 2), ['2027365', '2027-12-31', 4, 7, 12, 18, 26, 34, 41]];
   gap.push(['2028002', '2028-01-03', 4, 8, 12, 20, 28, 36, 44]);
-  assert.equal(await verifyCurrent(gap, null, fetcher(), () => now), null);
+  assert.equal(await verifyCurrent(gap, fetcher(), () => now), null);
 
   // Existing same-issue data is idempotent and does not rewrite the archive.
-  assert.equal(await verifyCurrent([...base, target], null, fetcher(), () => now), null);
+  assert.equal(await verifyCurrent([...base, target], fetcher(), () => now), null);
   // Direct HTML, the pair of JSON endpoints and the relay all compare the
   // original positions. A transport fallback cannot override a stale 200.
   const direct = '新澳门六合彩 - 实时开奖结果 最新开奖 · 第 2028001 期 2028-01-01 21:35:40 03 11 19 27 35 43 + 47 历史 2028001 2028-01-01 03 11 19 27 35 43 + 47';
   const html = async u => u.endsWith('/xamlhc') ? response(direct) : fetcher()(u);
-  const card = {issue:1,nextIssue:2,month:1,day:2,nums:target.slice(2),confirmed:true};
-  assert.deepEqual((await verifyCurrent(base,card,html,()=>now)).row,target);
-  const flipped = {...card,nums:[11,3,19,27,35,43,47]};
-  await assert.rejects(verifyCurrent(base,flipped,html,()=>now),/冲突/);
+  assert.deepEqual((await verifyCurrent(base,html,()=>now)).row,target);
   const entry={issue:target[0],codes:target.slice(2),time:'2028-01-01 21:35:40',time_iso:'2028-01-01T13:35:40.000Z'};
   const api={slug:'xamlhc',name:'新澳门六合彩',timezone:'Asia/Shanghai',period_seconds:86400};
   const json = async u => u.endsWith('/latest') ? response({...api,latest:entry}) :
     u.endsWith('/draws') ? response({...api,count:1,draws:[entry]}) : fetcher()(u);
-  assert.deepEqual((await verifyCurrent(base,null,json,()=>now)).row,target);
+  assert.deepEqual((await verifyCurrent(base,json,()=>now)).row,target);
   const stalePage=async u=>u.endsWith('/xamlhc')?response(direct.replaceAll('2028-01-01','2027-12-31')):fetcher()(u);
-  await assert.rejects(verifyCurrent(base,null,stalePage,()=>now),/未就绪/);
-  await assert.rejects(verifyCurrent(base,null,fetcher({csvText:null,xam:false}),()=>now),/等待/);
-  await assert.rejects(verifyCurrent(base,null,fetcher({csvText:csv().replace('special','unknown')}),()=>now),/表头/);
-  await assert.rejects(verifyCurrent(base,null,fetcher({csvText:csv().replace('4,7,12','4,8,12')}),()=>now),/冲突/);
+  await assert.rejects(verifyCurrent(base,stalePage,()=>now),/未就绪/);
+  await assert.rejects(verifyCurrent(base,fetcher({csvText:null,xam:false}),()=>now),/等待/);
+  await assert.rejects(verifyCurrent(base,fetcher({csvText:csv().replace('special','unknown')}),()=>now),/表头/);
+  await assert.rejects(verifyCurrent(base,fetcher({csvText:csv().replace('4,7,12','4,8,12')}),()=>now),/冲突/);
   await accepted({csvText:csvHeader+'\n'+base.at(-1).join(',')});
 
-  const {readNewMacau}=require('./baodian-merge.cjs');
+  const {readNewMacau}=require('./independent-merge.cjs');
   let ms=now,retries=0;
   const options={clock:()=>ms,sleep:async n=>{retries++;ms+=n},fetcher:async url=>{
     if(url.endsWith('/quick.json')){
@@ -113,15 +110,14 @@ async function accepted(opts = {}) {
     return fetcher()(url);
   }};
   const saved=structuredClone(base);
-  assert.deepEqual(await readNewMacau(base,null,{},options),[target]);
+  assert.deepEqual(await readNewMacau(base,{},options),[target]);
   assert.deepEqual(base,saved);
   assert.equal(retries,1);
-  assert.deepEqual(await readNewMacau([...base,target],null,{},options),[]);
-  await assert.rejects(readNewMacau(base,{conflict:true},{},options),/conflict/);
+  assert.deepEqual(await readNewMacau([...base,target],{},options),[]);
   assert.equal(retries,1);
   const missing={...options,clock:()=>now,previous:async()=>[base.at(-1),target],fetcher:html};
-  assert.deepEqual(await readNewMacau(base.slice(0,-1),null,{},missing),[base.at(-1),target]);
-  assert.deepEqual(await readNewMacau(base.slice(0,-1),null,{},{...missing,clock:()=>now-120000}),[base.at(-1)]);
+  assert.deepEqual(await readNewMacau(base.slice(0,-1),{},missing),[base.at(-1),target]);
+  assert.deepEqual(await readNewMacau(base.slice(0,-1),{},{...missing,clock:()=>now-120000}),[base.at(-1)]);
   assert.equal(retries,1);
 
   console.log('OK: shared New Macau cutoff, cross-year continuity, quick fallback, source groups, freshness, order, conflict, gap, and idempotence');
